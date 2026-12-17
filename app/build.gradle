@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.angletracker.phone'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.angletracker.phone'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    def cameraX = '1.6.2'
+    implementation 'androidx.activity:activity:1.13.0'
+    implementation "androidx.camera:camera-core:${cameraX}"
+    implementation "androidx.camera:camera-camera2:${cameraX}"
+    implementation "androidx.camera:camera-lifecycle:${cameraX}"
+    implementation "androidx.camera:camera-view:${cameraX}"
+    implementation 'org.opencv:opencv:4.10.0'
+}
