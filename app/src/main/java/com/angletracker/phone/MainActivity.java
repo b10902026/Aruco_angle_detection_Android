@@ -421,6 +421,19 @@ public final class MainActivity extends ComponentActivity {
             } else {
                 center = "Center/axis: waiting for 3+ well-spread markers in the same frame";
             }
+            // Copilot POST hook
+            if (axisEstimator.isReady()) {
+                AxisEstimator.Vec3 c0 = axisEstimator.center(), a0 = axisEstimator.axis();
+                final String json = String.format(Locale.US,
+                    "{\"measuring\":%b,\"accumulated_deg\":%.3f,\"speed_deg_s\":%s,\"center\":[%.4f,%.4f,%.4f],\"axis\":[%.4f,%.4f,%.4f],\"t_ns\":%d}",
+                    measuring, accumulatedAngle, Double.isFinite(angularVelocityDegreesPerSecond) ? String.valueOf(angularVelocityDegreesPerSecond) : "null",
+                    c0.x, c0.y, c0.z, a0.x, a0.y, a0.z, latestFrameTimestampNs);
+                new Thread(() -> { try {
+                    java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("http://192.168.50.44:8000").openConnection();
+                    h.setRequestMethod("POST"); h.setDoOutput(true); h.setConnectTimeout(500);
+                    h.getOutputStream().write(json.getBytes()); h.getResponseCode(); h.disconnect();
+                } catch (Exception e) {} }).start();
+            }
             String calibration = calibratedIntrinsics ? "Camera intrinsics: device-calibrated" : "Camera intrinsics: approximate; center scale may be inaccurate";
             return String.format(Locale.US, "%s\n%s\nVisible IDs: %s | rejected squares: %d\n%s\n%.1f FPS | processing %.0f ms\n%s",
                     stage, angle, idText, rejected, center, fps, processingMs, calibration);
