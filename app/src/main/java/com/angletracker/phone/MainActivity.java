@@ -53,6 +53,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Android phone camera app for measuring a turntable with top ArUco IDs 0-5. */
 public final class MainActivity extends ComponentActivity {
@@ -90,6 +91,9 @@ public final class MainActivity extends ComponentActivity {
     private double fps;
     private int viewPortWaitAttempts;
     private volatile String startupMessage = "Starting camera…";
+    private final AtomicBoolean searching = new AtomicBoolean();
+    private volatile String receiverUrl; // null while disconnected
+    private volatile String lastHost;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -421,23 +425,50 @@ public final class MainActivity extends ComponentActivity {
             } else {
                 center = "Center/axis: waiting for 3+ well-spread markers in the same frame";
             }
+            final String url = receiverUrl;
+            if (url == null) searchForReceiver();
             // Copilot POST hook
-            if (axisEstimator.isReady()) {
+            if (url != null && axisEstimator.isReady()) {
                 AxisEstimator.Vec3 c0 = axisEstimator.center(), a0 = axisEstimator.axis();
                 final String json = String.format(Locale.US,
                     "{\"measuring\":%b,\"accumulated_deg\":%.3f,\"speed_deg_s\":%s,\"center\":[%.4f,%.4f,%.4f],\"axis\":[%.4f,%.4f,%.4f],\"t_ns\":%d}",
                     measuring, accumulatedAngle, Double.isFinite(angularVelocityDegreesPerSecond) ? String.valueOf(angularVelocityDegreesPerSecond) : "null",
                     c0.x, c0.y, c0.z, a0.x, a0.y, a0.z, latestFrameTimestampNs);
                 new Thread(() -> { try {
-                    java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("http://192.168.50.44:8000").openConnection();
+                    java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     h.setRequestMethod("POST"); h.setDoOutput(true); h.setConnectTimeout(500);
                     h.getOutputStream().write(json.getBytes()); h.getResponseCode(); h.disconnect();
-                } catch (Exception e) {} }).start();
+                } catch (Exception e) {
+                    Log.w("ReceiverFinder", "Lost receiver " + url, e);
+                    receiverUrl = null;
+                } }).start();
             }
             String calibration = calibratedIntrinsics ? "Camera intrinsics: device-calibrated" : "Camera intrinsics: approximate; center scale may be inaccurate";
-            return String.format(Locale.US, "%s\n%s\nVisible IDs: %s | rejected squares: %d\n%s\n%.1f FPS | processing %.0f ms\n%s",
-                    stage, angle, idText, rejected, center, fps, processingMs, calibration);
+            String receiver = url == null ? "searching…" : lastHost;
+            return String.format(Locale.US, "%s\nReceiver: %s\n%s\nVisible IDs: %s | rejected squares: %d\n%s\n%.1f FPS | processing %.0f ms\n%s",
+                    stage, receiver, angle, idText, rejected, center, fps, processingMs, calibration);
         }
+    }
+
+    /** Starts one background LAN search; does nothing while another is still running. */
+    private void searchForReceiver() {
+        if (!searching.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                String found = ReceiverFinder.find(lastHost);
+                if (found != null) {
+                    lastHost = new java.net.URL(found).getHost();
+                    receiverUrl = found;
+                    Log.i("ReceiverFinder", "Found receiver " + found);
+                } else {
+                    Thread.sleep(3000);
+                }
+            } catch (Exception exception) {
+                Log.w("ReceiverFinder", "Receiver search failed", exception);
+            } finally {
+                searching.set(false);
+            }
+        }).start();
     }
 
     private static String formatAngle(double angle) { return String.format(Locale.US, "%+.1f°", angle); }
